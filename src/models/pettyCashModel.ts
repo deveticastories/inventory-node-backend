@@ -18,7 +18,6 @@ const PettyCashSchema: Schema = new Schema({
     pettyCashBalance: {
         type: Number,
         required: true,
-        min: 0,
         default: 0,
     },
     balanceAfterExpenses: {

@@ -47,6 +47,12 @@ const getPurchasePositions = async (vendorId?: string) => {
                     payment.purchaseInvoice.toString() === purchase._id.toString(),
             )
             .reduce((total, payment) => total + payment.paidAmount, 0);
+        const discount = payments
+            .filter(
+                (payment) =>
+                    payment.purchaseInvoice.toString() === purchase._id.toString(),
+            )
+            .reduce((total, payment) => total + (payment.discount ?? 0), 0);
         const payable = qcDone ? qc.payableAfterQC : 0;
 
         return {
@@ -59,7 +65,8 @@ const getPurchasePositions = async (vendorId?: string) => {
             // Before QC the invoice amount shown is the GST total
             invoiceAmount: qcDone ? payable : purchase.totalIncludingGST,
             paidAmount: round2(paid),
-            balanceAmount: qcDone ? round2(payable - paid) : null,
+            discount: round2(discount),
+            balanceAmount: qcDone ? round2(payable - paid - discount) : null,
         };
     });
 
@@ -96,6 +103,7 @@ export const getVendorLedger = async (vendorId: string) => {
                 reference: position.invoiceNo,
                 payable: position.invoiceAmount,
                 paid: 0,
+                discount: 0,
             })),
         ...payments.map((payment) => ({
             date: payment.paymentDate ?? payment.createdAt,
@@ -109,13 +117,14 @@ export const getVendorLedger = async (vendorId: string) => {
             })`,
             payable: 0,
             paid: payment.paidAmount,
+            discount: payment.discount ?? 0,
         })),
     ].sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
 
     let running = 0;
 
     const paymentHistory = entries.map((entry) => {
-        running += entry.payable - entry.paid;
+        running += entry.payable - entry.paid - entry.discount;
         return { ...entry, runningOutstanding: round2(running) };
     });
 

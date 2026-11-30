@@ -97,7 +97,7 @@ export const findPaymentEntryByPurchaseEntry = async (
     ]);
 };
 
-// Current position of the purchase invoice: QC payable, total paid, balance
+// Current position of the purchase invoice: QC payable, total paid/discount, balance
 const purchaseInvoiceBalanceStages = () => [
     {
         $lookup: {
@@ -126,7 +126,13 @@ const purchaseInvoiceBalanceStages = () => [
                         isDeleted: false,
                     },
                 },
-                { $group: { _id: null, totalPaid: { $sum: "$paidAmount" } } },
+                {
+                    $group: {
+                        _id: null,
+                        totalPaid: { $sum: "$paidAmount" },
+                        totalDiscount: { $sum: "$discount" },
+                    },
+                },
             ],
             as: "paidSummary",
         },
@@ -137,12 +143,23 @@ const purchaseInvoiceBalanceStages = () => [
                 $ifNull: [{ $first: "$qualityCheck.payableAfterQC" }, 0],
             },
             invoicePaid: { $ifNull: [{ $first: "$paidSummary.totalPaid" }, 0] },
+            invoiceDiscount: {
+                $ifNull: [{ $first: "$paidSummary.totalDiscount" }, 0],
+            },
         },
     },
     {
         $set: {
             invoiceBalance: {
-                $max: [0, { $subtract: ["$invoicePayable", "$invoicePaid"] }],
+                $max: [
+                    0,
+                    {
+                        $subtract: [
+                            "$invoicePayable",
+                            { $add: ["$invoicePaid", "$invoiceDiscount"] },
+                        ],
+                    },
+                ],
             },
         },
     },
@@ -220,6 +237,7 @@ export const findPayableInvoices = async () => {
         vendor: row.purchaseInvoice.vendor,
         payableAmount: row.invoicePayable,
         paidAmount: row.invoicePaid,
+        discount: row.invoiceDiscount,
         balanceAmount: row.invoiceBalance,
     }));
 };

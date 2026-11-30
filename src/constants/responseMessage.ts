@@ -242,6 +242,8 @@ export const message = {
     PURCHASE_ENTRY_ID_INVALID: "Invalid purchase entry ID",
     PAYMENT_AMOUNT_INVALID: "Payment amount must be greater than zero",
     PAYMENT_EXCEEDS_BALANCE: "Payment amount exceeds the outstanding balance",
+    PAYMENT_DISCOUNT_INVALID: "Discount amount must be zero or more",
+    PAYMENT_DISCOUNT_EXCEEDS_BALANCE: "Discount amount exceeds the outstanding balance",
     PAYMENT_ENTRY_EDIT_NOT_ALLOWED: "Purchase invoice of a payment entry cannot be changed",
     PAYMENT_DATE_INVALID: "Invalid payment date",
     PAYMENT_VOUCHER_NO_EXISTS: "Payment voucher number already exists",

@@ -52,6 +52,14 @@ const getErrorResponse = (error: unknown) => {
                 status: statusCode.BAD_REQUEST,
                 message: message.PAYMENT_EXCEEDS_BALANCE,
             },
+            PAYMENT_DISCOUNT_INVALID: {
+                status: statusCode.BAD_REQUEST,
+                message: message.PAYMENT_DISCOUNT_INVALID,
+            },
+            PAYMENT_DISCOUNT_EXCEEDS_BALANCE: {
+                status: statusCode.BAD_REQUEST,
+                message: message.PAYMENT_DISCOUNT_EXCEEDS_BALANCE,
+            },
             PAYMENT_ENTRY_EDIT_NOT_ALLOWED: {
                 status: statusCode.BAD_REQUEST,
                 message: message.PAYMENT_ENTRY_EDIT_NOT_ALLOWED,

@@ -24,6 +24,8 @@ const generatePaymentVoucherNo = async (): Promise<string> => {
 export interface CreatePaymentEntryInput {
     purchaseInvoice: string;
     paidAmount: number;
+    /** Discount deducted from the payable before paying; defaults to 0. */
+    discount?: number;
     /** Date the vendor was paid (YYYY-MM-DD); defaults to now. */
     paymentDate?: string;
 }
@@ -41,6 +43,12 @@ export const createPaymentEntry = async (
         paymentData.paidAmount <= 0
     ) {
         throw new Error("PAYMENT_AMOUNT_INVALID");
+    }
+
+    const discount = round2(Number(paymentData.discount ?? 0));
+
+    if (!Number.isFinite(discount) || discount < 0) {
+        throw new Error("PAYMENT_DISCOUNT_INVALID");
     }
 
     const paymentDate = paymentData.paymentDate
@@ -73,6 +81,7 @@ export const createPaymentEntry = async (
             $group: {
                 _id: null,
                 totalPaid: { $sum: "$paidAmount" },
+                totalDiscount: { $sum: "$discount" },
             },
         },
     ]);
@@ -91,17 +100,24 @@ export const createPaymentEntry = async (
     }
 
     const totalPaid = previousPayments[0]?.totalPaid ?? 0;
+    const totalDiscount = previousPayments[0]?.totalDiscount ?? 0;
     const currentBalance = round2(
-        Math.max(0, qualityCheck.payableAfterQC - totalPaid),
+        Math.max(0, qualityCheck.payableAfterQC - totalPaid - totalDiscount),
     );
 
-    if (paymentData.paidAmount > currentBalance + 0.01) {
+    if (discount > currentBalance + 0.01) {
+        throw new Error("PAYMENT_DISCOUNT_EXCEEDS_BALANCE");
+    }
+
+    const payableAfterDiscount = round2(Math.max(0, currentBalance - discount));
+
+    if (paymentData.paidAmount > payableAfterDiscount + 0.01) {
         throw new Error("PAYMENT_EXCEEDS_BALANCE");
     }
 
     const paymentVoucherNo = await generatePaymentVoucherNo();
     const balanceAmount = round2(
-        Math.max(0, currentBalance - paymentData.paidAmount),
+        Math.max(0, payableAfterDiscount - paymentData.paidAmount),
     );
 
     const paymentEntry = await paymentEntryRepo.createPaymentEntry({
@@ -112,6 +128,7 @@ export const createPaymentEntry = async (
         vendor: purchaseEntry.vendor,
         paymentDate,
         payableAmount: currentBalance,
+        discount,
         paidAmount: paymentData.paidAmount,
         balanceAmount,
         createdBy,
@@ -220,14 +237,23 @@ export const editPaymentEntry = async (
                     isDeleted: false,
                 },
             },
-            { $group: { _id: null, totalPaid: { $sum: "$paidAmount" } } },
+            {
+                $group: {
+                    _id: null,
+                    totalPaid: { $sum: "$paidAmount" },
+                    totalDiscount: { $sum: "$discount" },
+                },
+            },
         ]);
 
+        // Discounts (this voucher's and the others') stay deducted
         const maxAmount = round2(
             Math.max(
                 0,
                 (qualityCheck?.payableAfterQC ?? 0) -
-                    (otherPayments[0]?.totalPaid ?? 0),
+                    (otherPayments[0]?.totalPaid ?? 0) -
+                    (otherPayments[0]?.totalDiscount ?? 0) -
+                    (existingEntry.discount ?? 0),
             ),
         );
 
@@ -264,7 +290,7 @@ const recalculateInvoiceSnapshots = async (
         isDeleted: false,
     })
         .sort({ createdAt: 1 })
-        .select("paidAmount")
+        .select("paidAmount discount")
         .lean();
 
     let balance = round2(qualityCheck?.payableAfterQC ?? 0);
@@ -272,7 +298,9 @@ const recalculateInvoiceSnapshots = async (
     await PaymentEntryModel.bulkWrite(
         entries.map((entry) => {
             const payableAmount = balance;
-            balance = round2(Math.max(0, balance - entry.paidAmount));
+            balance = round2(
+                Math.max(0, balance - (entry.discount ?? 0) - entry.paidAmount),
+            );
 
             return {
                 updateOne: {
