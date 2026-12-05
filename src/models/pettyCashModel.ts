@@ -58,7 +58,9 @@ PettyCashSchema.index(
     { month: 1, year: 1 },
     {
         unique: true,
-        partialFilterExpression: { isDeleted: false },
+        partialFilterExpression: {
+            isDeleted: false,
+        },
     },
 );
 

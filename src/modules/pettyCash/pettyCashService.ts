@@ -4,7 +4,7 @@ import PettyCash from "../../models/pettyCashModel.js";
 import CreditNote from "../../models/creditNoteModel.js";
 import DailyExpense from "../../models/dailyExpenseModel.js";
 
-export const updatePettyCashBalance = async (
+const validateMonthYear = (
     month: number,
     year: number,
 ) => {
@@ -12,27 +12,62 @@ export const updatePettyCashBalance = async (
         throw new Error("Invalid month");
     }
 
-    if (!Number.isInteger(year)) {
+    if (!Number.isInteger(year) || year < 1900) {
         throw new Error("Invalid year");
     }
+};
 
-    const startDate = new Date(year, month - 1, 1);
-    const endDate = new Date(year, month, 1);
+const getMonthDates = (
+    month: number,
+    year: number,
+) => {
+    return {
+        startDate: new Date(year, month - 1, 1),
+        endDate: new Date(year, month, 1),
+    };
+};
 
-    const previousMonthDate = new Date(year, month - 2, 1);
-    const previousMonth = previousMonthDate.getMonth() + 1;
-    const previousYear = previousMonthDate.getFullYear();
+const getPreviousMonth = (
+    month: number,
+    year: number,
+) => {
+    const previousDate = new Date(year, month - 2, 1);
 
-    const previousPettyCash = await PettyCash.findOne({
-        month: previousMonth,
-        year: previousYear,
-        isDeleted: false,
-    });
+    return {
+        month: previousDate.getMonth() + 1,
+        year: previousDate.getFullYear(),
+    };
+};
 
-    const openingBalance =
-        previousPettyCash?.balanceAfterExpenses ?? 0;
+export const updatePettyCashBalance = async (
+    month: number,
+    year: number,
+    initialOpeningBalance?: number,
+) => {
+    validateMonthYear(month, year);
 
-    const [creditNoteResult, dailyExpenseResult] = await Promise.all([
+    const { startDate, endDate } = getMonthDates(month, year);
+
+    const previous = getPreviousMonth(month, year);
+
+    const [
+        previousPettyCash,
+        existingPettyCash,
+        creditNoteResult,
+        dailyExpenseResult,
+    ] = await Promise.all([
+        PettyCash.findOne({
+            month: previous.month,
+            year: previous.year,
+            isDeleted: false,
+        }),
+
+        PettyCash.findOne({
+            month,
+            year,
+            isDeleted: false,
+        }),
+
         CreditNote.aggregate([
             {
                 $match: {
@@ -57,7 +92,7 @@ export const updatePettyCashBalance = async (
             {
                 $match: {
                     isDeleted: false,
-                    createdAt: {
+                    date: {
                         $gte: startDate,
                         $lt: endDate,
                     },
@@ -74,9 +109,20 @@ export const updatePettyCashBalance = async (
         ]),
     ]);
 
-    const totalCreditNotes = creditNoteResult[0]?.total ?? 0;
-    const totalDailyExpenses = dailyExpenseResult[0]?.total ?? 0;
-    console.log(totalDailyExpenses,'totalDailyExpenses')
+    // Previous month's closing balance takes priority.
+    // Otherwise preserve the existing opening balance.
+    // For the first initialization, use the supplied amount.
+    const openingBalance =
+        previousPettyCash?.balanceAfterExpenses ??
+        existingPettyCash?.openingBalance ??
+        initialOpeningBalance ??
+        0;
+
+    const totalCreditNotes =
+        creditNoteResult[0]?.total ?? 0;
+
+    const totalDailyExpenses =
+        dailyExpenseResult[0]?.total ?? 0;
 
     const pettyCashBalance =
         openingBalance + totalCreditNotes;
@@ -84,74 +130,61 @@ export const updatePettyCashBalance = async (
     const balanceAfterExpenses =
         pettyCashBalance - totalDailyExpenses;
 
-    let pettyCash = await PettyCash.findOne({
-        month,
-        year,
-        isDeleted: false,
-    });
-
-    if (!pettyCash) {
-        pettyCash = new PettyCash({
+    const pettyCash =
+        existingPettyCash ??
+        new PettyCash({
             month,
             year,
-            openingBalance,
-            totalFundsAdded: totalCreditNotes,
-            totalExpenses: totalDailyExpenses,
-            pettyCashBalance,
-            balanceAfterExpenses,
         });
-    } else {
-        pettyCash.openingBalance = openingBalance;
-        pettyCash.totalFundsAdded = totalCreditNotes;
-        pettyCash.totalExpenses = totalDailyExpenses;
-        pettyCash.pettyCashBalance = pettyCashBalance;
-        pettyCash.balanceAfterExpenses = balanceAfterExpenses;
-    }
+
+    pettyCash.openingBalance = openingBalance;
+    pettyCash.totalFundsAdded = totalCreditNotes;
+    pettyCash.totalExpenses = totalDailyExpenses;
+    pettyCash.pettyCashBalance = pettyCashBalance;
+    pettyCash.balanceAfterExpenses = balanceAfterExpenses;
 
     await pettyCash.save();
 
+   
+
     return pettyCash;
 };
+
 export const createOpeningPettyCash = async (
     openingBalance: number,
     createdBy?: mongoose.Types.ObjectId,
 ) => {
     if (!Number.isFinite(openingBalance) || openingBalance < 0) {
-        throw new Error("Opening balance must be a non-negative number");
+        throw new Error(
+            "Opening balance must be a non-negative number",
+        );
     }
 
     const currentDate = new Date();
+
     const month = currentDate.getMonth() + 1;
     const year = currentDate.getFullYear();
 
-    let pettyCash = await PettyCash.findOne({
+    const existingPettyCash = await PettyCash.findOne({
         month,
         year,
         isDeleted: false,
     });
 
-    if (!pettyCash) {
-        pettyCash = new PettyCash({
-            month,
-            year,
-            openingBalance,
-            pettyCashBalance: openingBalance,
-            balanceAfterExpenses: openingBalance,
-            totalFundsAdded: 0,
-            totalExpenses: 0,
-            ...(createdBy && {
-                createdBy,
-                updatedBy: createdBy,
-            }),
-        });
-    } else if (createdBy) {
-        pettyCash.updatedBy = createdBy;
+    if (existingPettyCash) {
+        if (createdBy) {
+            existingPettyCash.updatedBy = createdBy;
+            await existingPettyCash.save();
+        }
     }
 
-    await pettyCash.save();
-
-    return updatePettyCashBalance(month, year);
+    return updatePettyCashBalance(
+        month,
+        year,
+        openingBalance,
+    );
 };
+
 export const getPettyCashBalance = async () => {
     const currentDate = new Date();
 
@@ -160,42 +193,52 @@ export const getPettyCashBalance = async () => {
 
     return updatePettyCashBalance(month, year);
 };
+
 export const recalculatePettyCashFromMonth = async (
     month: number,
     year: number,
 ) => {
-    if (!Number.isInteger(month) || month < 1 || month > 12) {
-        throw new Error("Invalid month");
-    }
-
-    if (!Number.isInteger(year)) {
-        throw new Error("Invalid year");
-    }
+    validateMonthYear(month, year);
 
     const latestPettyCash = await PettyCash.findOne({
         isDeleted: false,
-    }).sort({ year: -1, month: -1 });
+    }).sort({
+        year: -1,
+        month: -1,
+    });
 
     const currentDate = new Date();
 
-    const endYear = Math.max(
-        latestPettyCash?.year ?? year,
-        currentDate.getFullYear(),
-    );
+    let endYear = currentDate.getFullYear();
+    let endMonth = currentDate.getMonth() + 1;
 
-    const endMonth =
-        endYear === currentDate.getFullYear()
-            ? currentDate.getMonth() + 1
-            : latestPettyCash?.month ?? month;
+    if (latestPettyCash) {
+        if (
+            latestPettyCash.year > endYear ||
+            (
+                latestPettyCash.year === endYear &&
+                latestPettyCash.month > endMonth
+            )
+        ) {
+            endYear = latestPettyCash.year;
+            endMonth = latestPettyCash.month;
+        }
+    }
 
     let currentMonth = month;
     let currentYear = year;
 
     while (
         currentYear < endYear ||
-        (currentYear === endYear && currentMonth <= endMonth)
+        (
+            currentYear === endYear &&
+            currentMonth <= endMonth
+        )
     ) {
-        await updatePettyCashBalance(currentMonth, currentYear);
+        await updatePettyCashBalance(
+            currentMonth,
+            currentYear,
+        );
 
         currentMonth++;
 

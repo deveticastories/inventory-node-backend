@@ -8,30 +8,32 @@ import {
     recalculatePettyCashFromMonth,
 } from "../pettyCash/pettyCashService.js";
 
+const recalculateFromDate = async (date: Date) => {
+    if (!(date instanceof Date) || Number.isNaN(date.getTime())) {
+        throw new Error("Invalid expense date");
+    }
+
+    await recalculatePettyCashFromMonth(
+        date.getMonth() + 1,
+        date.getFullYear(),
+    );
+};
+
 export const createDailyExpense = async (
     expenseData: Partial<DailyExpenseDocument>,
     createdBy: mongoose.Types.ObjectId,
 ): Promise<DailyExpenseDocument> => {
-    try {
-        const expense = await dailyExpenseRepository.create({
-            ...expenseData,
-            createdBy,
-            updatedBy: createdBy,
-        });
+    const expense = await dailyExpenseRepository.create({
+        ...expenseData,
+        createdBy,
+        updatedBy: createdBy,
+    });
 
-        const expenseDate = expense.createdAt ?? new Date();
+    await recalculateFromDate(
+        expense.date ?? new Date(),
+    );
 
-        await recalculatePettyCashFromMonth(
-            expenseDate.getMonth() + 1,
-            expenseDate.getFullYear(),
-        );
-
-        return expense;
-    } catch (error: any) {
-        throw new Error(
-            error?.message || "Failed to create daily expense",
-        );
-    }
+    return expense;
 };
 
 export const updateDailyExpense = async (
@@ -39,43 +41,44 @@ export const updateDailyExpense = async (
     expenseData: Partial<DailyExpenseDocument>,
     updatedBy: mongoose.Types.ObjectId,
 ): Promise<DailyExpenseDocument> => {
-    try {
-        if (!mongoose.Types.ObjectId.isValid(id)) {
-            throw new Error("Invalid daily expense ID");
-        }
-
-        const existingExpense =
-            await dailyExpenseRepository.findById(id);
-
-        if (!existingExpense) {
-            throw new Error("Daily expense not found");
-        }
-
-        const expense = await dailyExpenseRepository.updateById(
-            id,
-            {
-                ...expenseData,
-                updatedBy,
-            },
-        );
-
-        if (!expense) {
-            throw new Error("Daily expense not found");
-        }
-
-        const expenseDate = existingExpense.createdAt ?? new Date();
-
-        await recalculatePettyCashFromMonth(
-            expenseDate.getMonth() + 1,
-            expenseDate.getFullYear(),
-        );
-
-        return expense;
-    } catch (error: any) {
-        throw new Error(
-            error?.message || "Failed to update daily expense",
-        );
+    if (!mongoose.Types.ObjectId.isValid(id)) {
+        throw new Error("Invalid daily expense ID");
     }
+
+    const existingExpense =
+        await dailyExpenseRepository.findById(id);
+
+    if (!existingExpense) {
+        throw new Error("Daily expense not found");
+    }
+
+    const expense = await dailyExpenseRepository.updateById(
+        id,
+        {
+            ...expenseData,
+            updatedBy,
+            userUpdatedDate: new Date(),
+        },
+    );
+
+    if (!expense) {
+        throw new Error("Daily expense not found");
+    }
+
+    const oldDate =
+        existingExpense.date ?? existingExpense.createdAt ?? new Date();
+
+    const newDate =
+        expense.date ?? oldDate;
+
+    const earliestDate =
+        oldDate.getTime() <= newDate.getTime()
+            ? oldDate
+            : newDate;
+
+    await recalculateFromDate(earliestDate);
+
+    return expense;
 };
 
 export const updateDailyExpensePacking = async (
@@ -97,10 +100,11 @@ export const updateDailyExpensePacking = async (
         throw new Error("DAILY_EXPENSE_ALREADY_ASSIGNED");
     }
 
-    const updatedExpense = await dailyExpenseRepository.updatePackingId(
-        id,
-        packingData.packingId,
-    );
+    const updatedExpense =
+        await dailyExpenseRepository.updatePackingId(
+            id,
+            packingData.packingId,
+        );
 
     if (!updatedExpense) {
         throw new Error("DAILY_EXPENSE_ALREADY_ASSIGNED");
@@ -126,45 +130,42 @@ export const getAllDailyExpenses = async (
     page: number,
     limit: number,
 ) => {
-    return dailyExpenseRepository.getAllDailyExpenses(page, limit);
+    return dailyExpenseRepository.getAllDailyExpenses(
+        page,
+        limit,
+    );
 };
 
 export const deleteDailyExpense = async (
     id: string,
     deletedBy: mongoose.Types.ObjectId,
 ): Promise<DailyExpenseDocument> => {
-    try {
-        if (!mongoose.Types.ObjectId.isValid(id)) {
-            throw new Error("Invalid daily expense ID");
-        }
+    if (!mongoose.Types.ObjectId.isValid(id)) {
+        throw new Error("Invalid daily expense ID");
+    }
 
-        const existingExpense =
-            await dailyExpenseRepository.findById(id);
+    const existingExpense =
+        await dailyExpenseRepository.findById(id);
 
-        if (!existingExpense) {
-            throw new Error("Daily expense not found");
-        }
+    if (!existingExpense) {
+        throw new Error("Daily expense not found");
+    }
 
-        const expense = await dailyExpenseRepository.deleteDailyExpense(
+    const expense =
+        await dailyExpenseRepository.deleteDailyExpense(
             id,
             deletedBy,
         );
 
-        if (!expense) {
-            throw new Error("Daily expense not found");
-        }
-
-        const expenseDate = existingExpense.createdAt ?? new Date();
-
-        await recalculatePettyCashFromMonth(
-            expenseDate.getMonth() + 1,
-            expenseDate.getFullYear(),
-        );
-
-        return expense;
-    } catch (error: any) {
-        throw new Error(
-            error?.message || "Failed to delete daily expense",
-        );
+    if (!expense) {
+        throw new Error("Daily expense not found");
     }
+
+    await recalculateFromDate(
+        existingExpense.date ??
+        existingExpense.createdAt ??
+        new Date(),
+    );
+
+    return expense;
 };

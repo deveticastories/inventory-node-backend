@@ -1,6 +1,6 @@
 
 import mongoose, { Schema, type Document } from "mongoose";
-import { BaseDocument, BaseSchema } from "./baseModel";
+import { BaseDocument, BaseSchema } from "./baseModel.js";
 
 export type ExpensePaymentMode = "Cash" | "Upi" | "Account";
 
@@ -51,9 +51,18 @@ const DailyExpenseSchema: Schema<DailyExpenseDocument> =
 
 DailyExpenseSchema.add(BaseSchema);
 
-DailyExpenseSchema.index({ date: -1 });
-DailyExpenseSchema.index({ expenseType: 1 });
-DailyExpenseSchema.index({ packingId: 1 });
+DailyExpenseSchema.index({
+    date: 1,
+    isDeleted: 1,
+});
+
+DailyExpenseSchema.index({
+    expenseType: 1,
+});
+
+DailyExpenseSchema.index({
+    packingId: 1,
+});
 
 const DailyExpenseModel =
     mongoose.models.DailyExpense ||

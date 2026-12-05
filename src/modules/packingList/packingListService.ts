@@ -474,6 +474,9 @@ export const deletePackingList = async (
  *   updated unit rate   = per pc AED + expense rec
  *   selling price       = updated unit rate + profit %
  */
+
+
+
 export const getTransitDetails = async (id: string) => {
     if (!mongoose.isValidObjectId(id)) {
         throw new Error("PACKING_LIST_ID_INVALID");
@@ -500,15 +503,30 @@ export const getTransitDetails = async (id: string) => {
 
     const exchangeRate = settings?.exchangeRate || 1;
     const profitPercent = settings?.profitPercent ?? 0;
+
     const additionalExpenses =
         Number(packingList.salary ?? 0) +
-        expenses.reduce((total: number, e: any) => total + e.amount, 0);
+        expenses.reduce(
+            (total: number, e: any) => total + Number(e.amount ?? 0),
+            0,
+        );
+
     const styleCount = packingList.styles.length || 1;
-    const expenseRecAED = additionalExpenses / exchangeRate / styleCount;
+
+    const expenseRecAED =
+        additionalExpenses / exchangeRate / styleCount;
 
     const styles = packingList.styles.map((style: any) => {
-        const perPcAED = Number(style.rate ?? 0) / exchangeRate;
-        const updatedUnitRateAED = perPcAED + expenseRecAED;
+        const perPcAED =
+            Number(style.rate ?? 0) / exchangeRate;
+
+        // Expense recommendation per piece
+        const expensePerPcAED =
+            expenseRecAED / Number(style.qty);
+
+        // Updated unit rate = Per Pc AED + Expense per piece
+        const updatedUnitRateAED =
+            perPcAED + expensePerPcAED;
 
         return {
             _id: style._id,
@@ -543,6 +561,7 @@ export const getTransitDetails = async (id: string) => {
         styles,
     };
 };
+
 
 /**
  * Moves the selected styles to UAE_MAIN STORE using the current rates.
