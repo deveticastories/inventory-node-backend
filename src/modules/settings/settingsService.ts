@@ -9,6 +9,12 @@ export const getSettings = async () => {
     ).lean();
 };
 
+/** Number(""), Number(null) and Number(false) are 0 — treat blank / non-numeric input as invalid instead. */
+const toNumber = (value: unknown) =>
+    typeof value === "number" || (typeof value === "string" && value.trim() !== "")
+        ? Number(value)
+        : Number.NaN;
+
 export const updateSettings = async (
     data: { exchangeRate?: unknown; profitPercent?: unknown },
     updatedBy?: mongoose.Types.ObjectId,
@@ -16,7 +22,7 @@ export const updateSettings = async (
     const update: Record<string, unknown> = { updatedBy };
 
     if (data.exchangeRate !== undefined) {
-        const exchangeRate = Number(data.exchangeRate);
+        const exchangeRate = toNumber(data.exchangeRate);
 
         if (!Number.isFinite(exchangeRate) || exchangeRate <= 0) {
             throw new Error("EXCHANGE_RATE_INVALID");
@@ -26,7 +32,7 @@ export const updateSettings = async (
     }
 
     if (data.profitPercent !== undefined) {
-        const profitPercent = Number(data.profitPercent);
+        const profitPercent = toNumber(data.profitPercent);
 
         if (!Number.isFinite(profitPercent) || profitPercent < 0) {
             throw new Error("PROFIT_PERCENT_INVALID");

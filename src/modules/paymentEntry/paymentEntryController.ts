@@ -68,6 +68,10 @@ const getErrorResponse = (error: unknown) => {
                 status: statusCode.BAD_REQUEST,
                 message: message.PAYMENT_DATE_INVALID,
             },
+            PAYMENT_DATE_BEFORE_INVOICE: {
+                status: statusCode.BAD_REQUEST,
+                message: message.PAYMENT_DATE_BEFORE_INVOICE,
+            },
         };
 
         if (errorMap[error.message]) {

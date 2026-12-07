@@ -30,6 +30,20 @@ export const findByEmail = async (
     return Customer.findOne(filter).exec();
 };
 
+/** Same name ignoring case (case-insensitive collation), e.g. "QA-TEST Customer" = "qa-test customer". */
+export const findByName = async (name: string, excludeId?: string) => {
+    const filter: Record<string, unknown> = {
+        name: name.trim().replace(/\s+/g, " "),
+        isDeleted: false,
+    };
+
+    if (excludeId) {
+        filter._id = { $ne: new mongoose.Types.ObjectId(excludeId) };
+    }
+
+    return Customer.findOne(filter).collation({ locale: "en", strength: 2 }).exec();
+};
+
 export const findByWhatsAppNo = async (
     whatsAppNo: string,
     excludeId?: string,

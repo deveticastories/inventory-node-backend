@@ -5,6 +5,7 @@ import ReceiptEntryModel from "../../models/receiptEntryModel";
 import BillingModel from "../../models/billingModel";
 import { refreshBillingTotals } from "../billing/billingService";
 import { round2 } from "../../utils/errorStatus";
+import { dayKey } from "../../utils/date";
 
 const generateReceiptNo = async (): Promise<string> => {
     const latest = await receiptEntryRepo.findLatestReceiptEntry();
@@ -57,9 +58,12 @@ export const createReceiptEntry = async (
         throw new Error("BILLING_INVOICE_NOT_FOUND");
     }
 
-    const outstandingBalance = round2(
-        Math.max(0, invoice.netAmount - invoice.receivedAmount),
-    );
+    if (dayKey(receiptDate) < dayKey(invoice.date)) {
+        throw new Error("RECEIPT_DATE_BEFORE_INVOICE");
+    }
+
+    // Balance already counts what was paid on the invoice as well as earlier receipts.
+    const outstandingBalance = round2(Math.max(0, invoice.balanceAmount));
 
     if (data.receivedAmount > outstandingBalance + 0.01) {
         throw new Error("RECEIPT_EXCEEDS_BALANCE");
@@ -156,6 +160,14 @@ export const editReceiptEntry = async (
             throw new Error("RECEIPT_DATE_INVALID");
         }
 
+        const invoice = await BillingModel.findById(existing.invoice)
+            .select("date")
+            .lean<{ date: Date }>();
+
+        if (invoice && dayKey(receiptDate) < dayKey(invoice.date)) {
+            throw new Error("RECEIPT_DATE_BEFORE_INVOICE");
+        }
+
         update.receiptDate = receiptDate;
     }
 
@@ -172,15 +184,11 @@ export const editReceiptEntry = async (
             _id: existing.invoice,
             isDeleted: false,
         })
-            .select("netAmount receivedAmount")
-            .lean<{ netAmount: number; receivedAmount: number }>();
+            .select("balanceAmount")
+            .lean<{ balanceAmount: number }>();
 
         const maxAmount = round2(
-            existing.receivedAmount +
-                Math.max(
-                    0,
-                    (invoice?.netAmount ?? 0) - (invoice?.receivedAmount ?? 0),
-                ),
+            existing.receivedAmount + Math.max(0, invoice?.balanceAmount ?? 0),
         );
 
         if (receivedAmount > maxAmount + 0.01) {

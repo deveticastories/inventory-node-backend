@@ -40,6 +40,13 @@ const getErrorResponse = (error: unknown) => {
             };
         }
 
+        if (error.message === "CUSTOMER_NAME_EXISTS") {
+            return {
+                status: statusCode.CONFLICT,
+                message: message.CUSTOMER_NAME_EXISTS,
+            };
+        }
+
         if (error.message === "CUSTOMER_ID_INVALID") {
             return {
                 status: statusCode.BAD_REQUEST,

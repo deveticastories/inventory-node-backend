@@ -54,6 +54,10 @@ const getErrorResponse = (error: unknown) => {
             status: statusCode.BAD_REQUEST,
             message: message.RECEIPT_DATE_INVALID,
         },
+        RECEIPT_DATE_BEFORE_INVOICE: {
+            status: statusCode.BAD_REQUEST,
+            message: message.RECEIPT_DATE_BEFORE_INVOICE,
+        },
     };
 
     const status = getErrorStatus(error);

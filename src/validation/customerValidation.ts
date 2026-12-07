@@ -8,15 +8,14 @@ const optional = <T extends z.ZodTypeAny>(schema: T) =>
     schema.optional(),
   );
 
+/** UAE mobiles: +971 then 9 digits starting with 5. India mobiles: +91 then 10 digits starting with 6-9. */
+const MOBILE = /^\+(?:9715\d{8}|91[6-9]\d{9})$/;
+
 export const createCustomerValidation = z.object({
-  name: z.string().trim().min(1, message.CUSTOMER_NAME_REQUIRED),
-  contactNo: optional(z.string().trim()),
-  whatsAppNo: optional(
-    z
-      .string()
-      .trim()
-      .regex(/^\+?[0-9]{10,15}$/, message.CUSTOMER_WHATSAPP_INVALID),
-  ),
+  // Repeated spaces collapsed so "Amal  K" and "Amal K" count as the same name.
+  name: z.string().trim().min(1, message.CUSTOMER_NAME_REQUIRED).transform((value) => value.replace(/\s+/g, " ")),
+  contactNo: optional(z.string().trim().regex(MOBILE, message.CUSTOMER_CONTACT_INVALID)),
+  whatsAppNo: optional(z.string().trim().regex(MOBILE, message.CUSTOMER_WHATSAPP_INVALID)),
   address: optional(z.string().trim()),
   email: optional(
     z

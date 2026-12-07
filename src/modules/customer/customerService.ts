@@ -11,6 +11,10 @@ export const createCustomer = async (
   customerData: CreateCustomerInput,
   createdBy: mongoose.Types.ObjectId,
 ) => {
+  if (await customerRepo.findByName(customerData.name)) {
+    throw new Error("CUSTOMER_NAME_EXISTS");
+  }
+
   if (customerData.email) {
     const existingEmail = await customerRepo.findByEmail(customerData.email);
 
@@ -90,6 +94,10 @@ export const editCustomer = async (
 
   if (!customer) {
     return null;
+  }
+
+  if (updateData.name && (await customerRepo.findByName(updateData.name, id))) {
+    throw new Error("CUSTOMER_NAME_EXISTS");
   }
 
   if (updateData.email) {

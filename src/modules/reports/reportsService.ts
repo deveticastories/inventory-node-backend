@@ -158,6 +158,7 @@ export const getDashboardService = async () => {
         qcPending,
         openExpenses,
         customerBalances,
+        refunds,
     ] = await Promise.all([
         getVendorOutstandingMap(),
         getCustomerOutstandingMap(),
@@ -174,6 +175,11 @@ export const getDashboardService = async () => {
         PurchaseEntryModel.countDocuments({ isDeleted: false, qcStatus: "Pending" }),
         DailyExpenseModel.countDocuments({ isDeleted: false, packingId: "Open" }),
         BillingModel.countDocuments({ isDeleted: false, balanceAmount: { $gt: 0.5 } }),
+        // Paid more than the net amount after returns — owed back to customers.
+        BillingModel.aggregate([
+            { $match: { isDeleted: false, refundDue: { $gt: 0.005 } } },
+            { $group: { _id: null, total: { $sum: "$refundDue" }, count: { $sum: 1 } } },
+        ]),
     ]);
 
     const sum = (values: Iterable<number>) =>
@@ -183,6 +189,7 @@ export const getDashboardService = async () => {
         stats: {
             vendorOutstanding: sum(vendorOutstanding.values()),
             customerOutstanding: sum(customerOutstanding.values()),
+            customerRefundsDue: round2(refunds[0]?.total ?? 0),
             indMainStockValue: round2(
                 mainLines.reduce(
                     (total, line) => total + line.availableQty * line.rate,
@@ -199,6 +206,7 @@ export const getDashboardService = async () => {
                 (value) => value > 0.5,
             ).length,
             customerInvoicesWithBalance: customerBalances,
+            customerInvoicesWithRefundDue: refunds[0]?.count ?? 0,
             expensesNotAttachedToPackingList: openExpenses,
         },
     };
