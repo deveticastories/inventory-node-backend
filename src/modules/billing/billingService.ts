@@ -13,6 +13,7 @@ import {
     generateInvoiceNo, updateBillingPaymentStatus
 } from "./billingRepository";
 import { round2 } from "../../utils/errorStatus";
+import { dayKey, todayKey } from "../../utils/date";
 
 type BillingInput = {
     date?: string | Date;
@@ -36,6 +37,10 @@ const parseDate = (date: unknown) => {
         throw new Error("BILLING_DATE_INVALID");
     }
 
+    if (dayKey(value) > todayKey()) {
+        throw new Error("BILLING_DATE_IN_FUTURE");
+    }
+
     return value;
 };
 
@@ -56,7 +61,7 @@ const validateCustomer = async (customer: unknown) => {
     return new mongoose.Types.ObjectId(customer);
 };
 
-/** Builds invoice lines from UAE_MAIN STORE rows (style no, product, cost). */1111111111
+/** Builds invoice lines from UAE_MAIN STORE rows (style no, product, cost). */
 const prepareProducts = async (
     products: unknown,
 ): Promise<BillingProduct[]> => {
@@ -76,7 +81,7 @@ const prepareProducts = async (
         if (
             typeof product.unitPrice !== "number" ||
             !Number.isFinite(product.unitPrice) ||
-            product.unitPrice <= 0
+            round2(product.unitPrice) <= 0
         ) {
             throw new Error("UNIT_PRICE_INVALID");
         }
@@ -97,14 +102,22 @@ const prepareProducts = async (
             throw new Error("UAE_MAIN_STOCK_NOT_FOUND");
         }
 
+        // Prices are in fils: round first so the stored unit price and amount always agree.
+        const unitPrice = round2(product.unitPrice);
+
+        // Never sell below landed cost (purchase + spread expenses, in AED).
+        if (unitPrice < round2(Number(stock.costAED ?? 0))) {
+            throw new Error("BILLING_PRICE_BELOW_COST");
+        }
+
         return {
             uaeMainStock: stock._id,
             styleNo: stock.styleNo,
             productName: stock.productName,
             qty: product.qty,
-            unitPrice: product.unitPrice,
+            unitPrice,
             costAED: stock.costAED,
-            amount: round2(product.qty * product.unitPrice),
+            amount: round2(product.qty * unitPrice),
         };
     });
 };
@@ -162,7 +175,10 @@ const hasReceiptsOrReturns = async (billingId: mongoose.Types.ObjectId) => {
 
 /**
  * Recomputes the derived amounts of an invoice:
- * net = invoice total - returns, balance = net - receipts.
+ *   net        = invoice total - returns
+ *   paid       = paid on the invoice (paidAmount) + receipt entries
+ *   balance    = net - paid (never below 0)
+ *   refund due = paid - net (when returns bring net below what was paid)
  */
 export const refreshBillingTotals = async (
     billingId: mongoose.Types.ObjectId | string,
@@ -189,9 +205,15 @@ export const refreshBillingTotals = async (
     billing.netAmount = round2(
         Math.max(0, billing.invoiceTotal - billing.returnAmount),
     );
-    billing.balanceAmount = round2(
-        Math.max(0, billing.netAmount - billing.receivedAmount),
+    const totalPaid = round2(
+        Number(billing.paidAmount ?? 0) + billing.receivedAmount,
     );
+    billing.balanceAmount = round2(
+        Math.max(0, billing.netAmount - totalPaid),
+    );
+    billing.refundDue = round2(Math.max(0, totalPaid - billing.netAmount));
+    billing.isPaid = totalPaid > 0 && billing.balanceAmount <= 0;
+    billing.paidStatus = billing.isPaid ? "Fully Paid" : "Partial Paid";
 
     return billing.save();
 };
@@ -301,7 +323,22 @@ export const updateBillingService = async (
     }
 
     if (data.date !== undefined) {
-        updates.date = parseDate(data.date);
+        const date = parseDate(data.date);
+
+        // Receipts already recorded must not end up dated before the invoice.
+        const earliestReceipt = await ReceiptEntryModel.findOne({
+            invoice: existing._id,
+            isDeleted: false,
+        })
+            .sort({ receiptDate: 1 })
+            .select("receiptDate")
+            .lean<{ receiptDate: Date }>();
+
+        if (earliestReceipt && dayKey(earliestReceipt.receiptDate) < dayKey(date)) {
+            throw new Error("BILLING_DATE_AFTER_RECEIPT");
+        }
+
+        updates.date = date;
     }
 
     if (data.products !== undefined) {
@@ -339,6 +376,12 @@ export const updateBillingService = async (
 
     if (!updatedBilling) {
         throw new Error("BILLING_NOT_FOUND");
+    }
+
+    // A new total must still count what was already paid on the invoice.
+    if (data.products !== undefined) {
+        await refreshBillingTotals(id);
+        return findBillingById(id);
     }
 
     return updatedBilling;
@@ -433,5 +476,7 @@ export const updateBillingPaymentStatusService = async (
         throw new Error("BILLING_BALANCE_CHANGED");
     }
 
-    return updatedBilling;
+    await refreshBillingTotals(billingId);
+
+    return findBillingById(billingId);
 };

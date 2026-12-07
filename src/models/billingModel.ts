@@ -25,6 +25,8 @@ export interface Billing extends BaseDocument {
     netAmount: number;
     receivedAmount: number;
     balanceAmount: number;
+    /** Paid more than the net amount (after returns) — owed back to the customer. */
+    refundDue: number;
     isPaid: boolean;
     paidStatus: PaidStatus;
     paidAmount: number;
@@ -138,6 +140,11 @@ const BillingSchema = new Schema<BillingDocument>(
         balanceAmount: {
             type: Number,
             required: true,
+            min: 0,
+            default: 0,
+        },
+        refundDue: {
+            type: Number,
             min: 0,
             default: 0,
         },

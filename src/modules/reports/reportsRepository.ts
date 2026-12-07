@@ -436,7 +436,8 @@ export const findAllDebitReports = async (
     const paymentRecords = paymentResult.map((payment) => ({
         ...payment,
         type: "PaymentEntry",
-        reportDate: payment.createdAt,
+        // Paid date, as on Payment Entry; older vouchers without one fall back to when they were entered.
+        reportDate: payment.paymentDate ?? payment.createdAt,
     }));
 
     const expenseRecords = expenseResult.map((expense) => ({

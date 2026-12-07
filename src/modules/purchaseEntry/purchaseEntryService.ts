@@ -1,5 +1,6 @@
 
 import mongoose from "mongoose";
+import { round2 } from "../../utils/errorStatus";
 import VendorModel from "../../models/vendorModel";
 import PurchaseQualityCheckModel from "../../models/purchaseQualityCheckModel";
 import {
@@ -22,7 +23,7 @@ const calculateTotals = (
         productName: product.productName.trim(),
         purchaseQty: product.purchaseQty,
         purchaseRate: product.purchaseRate,
-        amount: product.purchaseQty * product.purchaseRate,
+        amount: round2(product.purchaseQty * product.purchaseRate),
     }));
 
     return {
@@ -31,9 +32,8 @@ const calculateTotals = (
             (total, product) => total + product.purchaseQty,
             0,
         ),
-        totalAmount: calculatedProducts.reduce(
-            (total, product) => total + product.amount,
-            0,
+        totalAmount: round2(
+            calculatedProducts.reduce((total, product) => total + product.amount, 0),
         ),
     };
 };

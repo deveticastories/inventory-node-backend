@@ -469,14 +469,11 @@ export const deletePackingList = async (
 /**
  * Transit calculation for one packing list:
  *   additional expenses = salary + attached daily expenses
- *   expense rec / style = additional / exchange rate / number of styles
+ *   expense rec / pc    = additional / exchange rate / total qty (all styles)
  *   per pc AED          = unit rate INR / exchange rate
  *   updated unit rate   = per pc AED + expense rec
  *   selling price       = updated unit rate + profit %
  */
-
-
-
 export const getTransitDetails = async (id: string) => {
     if (!mongoose.isValidObjectId(id)) {
         throw new Error("PACKING_LIST_ID_INVALID");
@@ -511,22 +508,17 @@ export const getTransitDetails = async (id: string) => {
             0,
         );
 
-    const styleCount = packingList.styles.length || 1;
-
-    const expenseRecAED =
-        additionalExpenses / exchangeRate / styleCount;
+    // Expenses are spread over every piece in the packing list, not per style.
+    const totalQty =
+        packingList.styles.reduce(
+            (total: number, style: any) => total + Number(style.qty ?? 0),
+            0,
+        ) || 1;
+    const expenseRecAED = additionalExpenses / exchangeRate / totalQty;
 
     const styles = packingList.styles.map((style: any) => {
-        const perPcAED =
-            Number(style.rate ?? 0) / exchangeRate;
-
-        // Expense recommendation per piece
-        const expensePerPcAED =
-            expenseRecAED / Number(style.qty);
-
-        // Updated unit rate = Per Pc AED + Expense per piece
-        const updatedUnitRateAED =
-            perPcAED + expensePerPcAED;
+        const perPcAED = Number(style.rate ?? 0) / exchangeRate;
+        const updatedUnitRateAED = perPcAED + expenseRecAED;
 
         return {
             _id: style._id,
@@ -601,6 +593,11 @@ export const transferStylesToUAE = async (
 
         return style;
     });
+
+    // Selling price must cover landed cost (per pc AED + expense per pc).
+    if (selected.some((row) => row.sellingPriceAED < row.updatedUnitRateAED)) {
+        throw new Error("TRANSIT_SELLING_BELOW_COST");
+    }
 
     const transferDate = new Date();
     const packingList = await PackingListModel.findById(id);

@@ -5,6 +5,7 @@ import PurchaseEntryModel from "../../models/purchaseEntryModel";
 import PaymentEntryModel from "../../models/paymentEntryModel";
 import PurchaseQualityCheckModel from "../../models/purchaseQualityCheckModel";
 import { round2 } from "../../utils/errorStatus";
+import { dayKey } from "../../utils/date";
 
 const generatePaymentVoucherNo = async (): Promise<string> => {
     const lastEntry = await PaymentEntryModel.findOne({
@@ -66,6 +67,10 @@ export const createPaymentEntry = async (
 
     if (!purchaseEntry) {
         throw new Error("PURCHASE_ENTRY_NOT_FOUND");
+    }
+
+    if (dayKey(paymentDate) < dayKey(purchaseEntry.purchaseDate)) {
+        throw new Error("PAYMENT_DATE_BEFORE_INVOICE");
     }
 
     const previousPayments = await PaymentEntryModel.aggregate([
@@ -210,6 +215,14 @@ export const editPaymentEntry = async (
 
         if (Number.isNaN(paymentDate.getTime())) {
             throw new Error("PAYMENT_DATE_INVALID");
+        }
+
+        const purchase = await PurchaseEntryModel.findById(existingEntry.purchaseInvoice)
+            .select("purchaseDate")
+            .lean<{ purchaseDate: Date }>();
+
+        if (purchase && dayKey(paymentDate) < dayKey(purchase.purchaseDate)) {
+            throw new Error("PAYMENT_DATE_BEFORE_INVOICE");
         }
 
         update.paymentDate = paymentDate;

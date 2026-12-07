@@ -6,7 +6,11 @@ import { message } from "../constants/responseMessage";
 const purchaseProductValidation = z.object({
   productName: z.string().trim().min(1, message.PURCHASE_PRODUCT_NAME_REQUIRED),
   purchaseQty: z.number().int().positive(message.PURCHASE_QTY_INVALID),
-  purchaseRate: z.number().min(0, message.PURCHASE_RATE_INVALID),
+  // Rupees and paise: at least ₹0.01, at most 2 decimals (0.001 would show and total as ₹0.00).
+  purchaseRate: z
+    .number()
+    .min(0.01, message.PURCHASE_RATE_INVALID)
+    .refine((rate) => Math.abs(rate * 100 - Math.round(rate * 100)) < 1e-6, message.PURCHASE_RATE_INVALID),
 });
 
 export const createPurchaseEntryValidation = z.object({

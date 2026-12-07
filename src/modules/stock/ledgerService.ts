@@ -161,7 +161,7 @@ export const getCustomerStatement = async (
         ...(status === "paid" && { balanceAmount: { $lte: 0.5 } }),
         ...(status === "outstanding" && { balanceAmount: { $gt: 0.5 } }),
     })
-        .select("invoiceNo date invoiceTotal returnAmount netAmount receivedAmount balanceAmount")
+        .select("invoiceNo date invoiceTotal returnAmount netAmount paidAmount receivedAmount balanceAmount refundDue")
         .sort({ date: -1 })
         .lean<any[]>();
 
