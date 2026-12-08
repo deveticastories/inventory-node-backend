@@ -66,6 +66,7 @@ export const message = {
     PURCHASE_VENDOR_INVALID: "Invalid vendor ID",
     PURCHASE_PRODUCTS_REQUIRED: "At least one product is required",
     PURCHASE_GST_TOTAL_INVALID: "Total including GST must be zero or greater",
+    PURCHASE_GST_TOTAL_BELOW_AMOUNT: "Total including GST cannot be less than the product total amount",
     PURCHASE_CREATED: "Purchase entry created successfully",
     PURCHASES_FETCHED: "Purchase entries fetched successfully",
     PURCHASE_FETCHED: "Purchase entry fetched successfully",

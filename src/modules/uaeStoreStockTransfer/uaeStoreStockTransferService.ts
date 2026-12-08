@@ -2,7 +2,7 @@ import mongoose from "mongoose";
 import * as uaeStoreStockTransferRepo from "./uaeStoreStockTransferRepository";
 import BillingModel from "../../models/billingModel";
 import UAEMainStockModel from "../../models/uaeMainStockModel";
-import UAEStoreStockTransferModel from "../../models/uaeStoreStockTransferModel";
+import UAEStoreStockTransferModel, { UAE_REFUND_MODES } from "../../models/uaeStoreStockTransferModel";
 import { refreshBillingTotals } from "../billing/billingService";
 import {
     getPaginationParams,
@@ -149,6 +149,8 @@ interface CreateReturnInput {
     invoice: string;
     returnType: string;
     reason: string;
+    refundMode?: string;
+    remarks?: string;
     returnDate?: string | Date;
     products?: { billingProduct: string; qty: number }[];
     fromStore?: string;
@@ -174,6 +176,22 @@ export const createUAEStoreStockTransferService = async (
 
     if (!RETURN_REASONS.includes(data.reason)) {
         throw new Error("RETURN_REASON_INVALID");
+    }
+
+    const refundMode = data.refundMode ?? "Credit Adjustment";
+
+    if (!(UAE_REFUND_MODES as readonly string[]).includes(refundMode)) {
+        throw new Error("RETURN_REFUND_MODE_INVALID");
+    }
+
+    if (data.remarks !== undefined && typeof data.remarks !== "string") {
+        throw new Error("RETURN_REMARKS_INVALID");
+    }
+
+    const remarks = data.remarks?.trim() || undefined;
+
+    if (remarks && remarks.length > 500) {
+        throw new Error("RETURN_REMARKS_TOO_LONG");
     }
 
     const returnDate = data.returnDate ? new Date(data.returnDate) : new Date();
@@ -251,6 +269,8 @@ export const createUAEStoreStockTransferService = async (
         invoiceNo: invoice.invoiceNo,
         returnType,
         reason: data.reason,
+        refundMode,
+        remarks,
         returnDate,
         fromStore: data.fromStore,
         toStore: data.toStore,

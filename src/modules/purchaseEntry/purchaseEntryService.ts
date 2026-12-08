@@ -38,6 +38,14 @@ const calculateTotals = (
     };
 };
 
+// GST only adds to the invoice, so the total including GST can never be below
+// the product total (the payable after QC is derived from this ratio).
+const assertGSTTotalNotBelowAmount = (totalIncludingGST: number, totalAmount: number) => {
+    if (round2(totalIncludingGST) < round2(totalAmount)) {
+        throw new Error("PURCHASE_GST_TOTAL_BELOW_AMOUNT");
+    }
+};
+
 const generateInvoiceNo = async (): Promise<string> => {
     const count = await countPurchaseEntries();
     let invoiceNo = `PUR-${String(count + 1).padStart(4, "0")}`;
@@ -63,16 +71,19 @@ export const createPurchaseEntryService = async (
         throw new Error("PURCHASE_VENDOR_NOT_FOUND");
     }
 
-    const invoiceNo = await generateInvoiceNo();
     const totals = calculateTotals(input.products);
+    // Blank "Total including GST" falls back to the product total
+    const totalIncludingGST = input.totalIncludingGST || totals.totalAmount;
+    assertGSTTotalNotBelowAmount(totalIncludingGST, totals.totalAmount);
+
+    const invoiceNo = await generateInvoiceNo();
 
     return createPurchaseEntry({
         invoiceNo,
         purchaseDate: input.purchaseDate,
         vendor: new mongoose.Types.ObjectId(input.vendor),
         ...totals,
-        // Blank "Total including GST" falls back to the product total
-        totalIncludingGST: input.totalIncludingGST || totals.totalAmount,
+        totalIncludingGST,
         qcStatus: "Pending",
         createdBy,
     });
@@ -149,6 +160,12 @@ export const updatePurchaseEntryService = async (
             input.totalIncludingGST ||
             (updateData.totalAmount ?? existingEntry.totalAmount);
     }
+
+    // Re-check against the resulting entry: either the products or the GST total may have changed.
+    assertGSTTotalNotBelowAmount(
+        (updateData.totalIncludingGST as number | undefined) ?? existingEntry.totalIncludingGST,
+        (updateData.totalAmount as number | undefined) ?? existingEntry.totalAmount,
+    );
 
     // qcStatus is only changed by submitting a quality check
 
