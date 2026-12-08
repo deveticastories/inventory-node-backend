@@ -6,6 +6,10 @@ import { BaseDocument, BaseSchema } from "./baseModel";
 // non-damaged stock is moved back to UAE_MAIN STORE.
 export type UAEReturnType = "Fully" | "Partial";
 export type UAEReturnReason = "Damage" | "Size issue" | "Other";
+// How the returned value is settled with the customer. Every return already
+// reduces the invoice's net amount; the mode records how any money went back.
+export const UAE_REFUND_MODES = ["Credit Adjustment", "Cash Refund", "Bank Transfer"] as const;
+export type UAERefundMode = (typeof UAE_REFUND_MODES)[number];
 
 export interface UAEStoreStockReturnProduct {
     _id?: mongoose.Types.ObjectId;
@@ -26,6 +30,8 @@ export interface UAEStoreStockTransfer extends BaseDocument {
     invoiceNo: string;
     returnType: UAEReturnType;
     reason: UAEReturnReason;
+    refundMode: UAERefundMode;
+    remarks?: string;
     products: mongoose.Types.DocumentArray<
         UAEStoreStockReturnProduct & Document
     >;
@@ -120,6 +126,16 @@ const UAEStoreStockTransferSchema =
                 type: String,
                 enum: ["Damage", "Size issue", "Other"],
                 required: true,
+            },
+            refundMode: {
+                type: String,
+                enum: UAE_REFUND_MODES,
+                default: "Credit Adjustment",
+            },
+            remarks: {
+                type: String,
+                trim: true,
+                maxlength: 500,
             },
             products: {
                 type: [UAEStoreStockReturnProductSchema],

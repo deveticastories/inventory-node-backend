@@ -27,6 +27,20 @@ export const createPurchaseEntryValidation = z.object({
     .number()
     .min(0, message.PURCHASE_GST_TOTAL_INVALID)
     .optional(),
+}).superRefine((input, ctx) => {
+  // GST only adds to the invoice: the total including GST can't be below the product total.
+  if (!input.totalIncludingGST || input.totalIncludingGST < 0) return;
+  const productTotal = input.products.reduce(
+    (total, product) => total + Math.round(product.purchaseQty * product.purchaseRate * 100) / 100,
+    0,
+  );
+  if (Math.round(input.totalIncludingGST * 100) < Math.round(productTotal * 100)) {
+    ctx.addIssue({
+      code: "custom",
+      path: ["totalIncludingGST"],
+      message: message.PURCHASE_GST_TOTAL_BELOW_AMOUNT,
+    });
+  }
 });
 
 export const updatePurchaseEntryValidation = z.object({

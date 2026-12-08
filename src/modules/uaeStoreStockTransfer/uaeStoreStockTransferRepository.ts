@@ -2,6 +2,13 @@ import mongoose from "mongoose";
 import UAEStoreStockTransferModel from "../../models/uaeStoreStockTransferModel";
 import UAEMainStockModel from "../../models/uaeMainStockModel";
 
+// Invoice amounts plus the customer, so a return can be shown and printed on its own.
+const RETURN_INVOICE_POPULATE = {
+    path: "invoice",
+    select: "invoiceNo date customer invoiceTotal returnAmount netAmount refundDue",
+    populate: { path: "customer", select: "name contactNo" },
+};
+
 export const findUAEMainStock = async () => {
     return UAEMainStockModel.find({ isDeleted: false })
         .sort({ transitDate: -1, createdAt: -1 })
@@ -36,7 +43,8 @@ export const findAllUAEStoreStockTransfers = async (
 
     const [data, totalRecords] = await Promise.all([
         UAEStoreStockTransferModel.find(filter)
-            .populate("invoice", "invoiceNo date customer invoiceTotal returnAmount netAmount")
+            .populate(RETURN_INVOICE_POPULATE)
+            .populate("toStore", "name")
             .sort({ returnDate: -1, createdAt: -1 })
             .skip((page - 1) * limit)
             .limit(limit)
@@ -51,10 +59,9 @@ export const findUAEStoreStockTransferById = async (id: string) => {
     return UAEStoreStockTransferModel.findOne({
         _id: id,
         isDeleted: false,
-    }).populate(
-        "invoice",
-        "invoiceNo date customer invoiceTotal returnAmount netAmount",
-    );
+    })
+        .populate(RETURN_INVOICE_POPULATE)
+        .populate("toStore", "name");
 };
 
 export const findLatestReturnNo = async () => {

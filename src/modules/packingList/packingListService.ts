@@ -469,6 +469,7 @@ export const deletePackingList = async (
 /**
  * Transit calculation for one packing list:
  *   additional expenses = salary + attached daily expenses
+ *   expense recommendation (card) = additional / exchange rate
  *   expense rec / pc    = additional / exchange rate / total qty (all styles)
  *   per pc AED          = unit rate INR / exchange rate
  *   updated unit rate   = per pc AED + expense rec
@@ -549,7 +550,8 @@ export const getTransitDetails = async (id: string) => {
         exchangeRate,
         profitPercent,
         additionalExpenses: round2(additionalExpenses),
-        expenseRecommendationAED: round2(expenseRecAED),
+        // Shown on the "Expense recommendation / pc" card: the expenses converted to AED.
+        expenseRecommendationAED: round2(additionalExpenses / exchangeRate),
         styles,
     };
 };

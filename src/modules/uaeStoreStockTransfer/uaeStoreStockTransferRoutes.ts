@@ -34,6 +34,13 @@ router.use(verifyToken);
  *         reason:
  *           type: string
  *           enum: [Damage, Size issue, Other]
+ *         refundMode:
+ *           type: string
+ *           enum: [Credit Adjustment, Cash Refund, Bank Transfer]
+ *           default: Credit Adjustment
+ *         remarks:
+ *           type: string
+ *           maxLength: 500
  *         returnDate:
  *           type: string
  *           format: date
