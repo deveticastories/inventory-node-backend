@@ -110,13 +110,13 @@ export const createPaymentEntry = async (
         Math.max(0, qualityCheck.payableAfterQC - totalPaid - totalDiscount),
     );
 
-    if (discount > currentBalance + 0.01) {
+    if (discount > currentBalance + 0.005) {
         throw new Error("PAYMENT_DISCOUNT_EXCEEDS_BALANCE");
     }
 
     const payableAfterDiscount = round2(Math.max(0, currentBalance - discount));
 
-    if (paymentData.paidAmount > payableAfterDiscount + 0.01) {
+    if (paymentData.paidAmount > payableAfterDiscount + 0.005) {
         throw new Error("PAYMENT_EXCEEDS_BALANCE");
     }
 
@@ -270,7 +270,7 @@ export const editPaymentEntry = async (
             ),
         );
 
-        if (paidAmount > maxAmount + 0.01) {
+        if (paidAmount > maxAmount + 0.005) {
             throw new Error("PAYMENT_EXCEEDS_BALANCE");
         }
 

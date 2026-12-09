@@ -246,8 +246,51 @@ router.get("/", uaeController.getAllUAEStoreStockTransfersController);
  *         description: Return cancelled and invoice amounts restored
  *       409:
  *         description: Part of the return was already moved to UAE_MAIN STORE
+ *   put:
+ *     summary: Edit a return (reason, refund mode, remarks, return date, line qty)
+ *     tags: [UAE Store Stock Transfers]
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *     requestBody:
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             properties:
+ *               reason:
+ *                 type: string
+ *                 enum: [Damage, Size issue, Other]
+ *               refundMode:
+ *                 type: string
+ *                 enum: [Credit Adjustment, Cash Refund, Bank Transfer]
+ *               remarks:
+ *                 type: string
+ *               returnDate:
+ *                 type: string
+ *                 format: date
+ *               products:
+ *                 type: array
+ *                 items:
+ *                   type: object
+ *                   properties:
+ *                     _id:
+ *                       type: string
+ *                     qty:
+ *                       type: integer
+ *     responses:
+ *       200:
+ *         description: Return updated and invoice amounts recomputed
+ *       400:
+ *         description: Qty below what was moved to main, above returnable, or invalid fields
  */
 router.get("/:id", uaeController.getUAEStoreStockTransferByIdController);
+router.put("/:id", uaeController.updateUAEStoreStockTransferController);
 router.delete("/:id", uaeController.deleteUAEStoreStockTransferController);
 
 export default router;

@@ -10,6 +10,7 @@ import {
 } from "../../utils/pagination";
 import { paginatedResponse } from "../../utils/response";
 import { round2 } from "../../utils/errorStatus";
+import { dayKey, todayKey } from "../../utils/date";
 
 type UAESort = "date" | "style" | "product";
 
@@ -432,6 +433,176 @@ export const getUAEStoreStockTransferByIdService = async (id: string) => {
     }
 
     return transfer;
+};
+
+interface UpdateReturnInput {
+    reason?: string;
+    refundMode?: string;
+    remarks?: string;
+    returnDate?: string | Date;
+    /** Return lines by their id with the corrected returned qty. */
+    products?: { _id: string; qty: number }[];
+}
+
+/**
+ * Edits a booked return: reason, refund mode, remarks, return date and the
+ * returned qty of its lines. A line can't drop below what was already moved
+ * to UAE_MAIN STORE nor exceed what is still returnable on the invoice; the
+ * invoice's return, net and balance amounts are recomputed afterwards.
+ */
+export const updateUAEStoreStockTransferService = async (
+    id: string,
+    data: UpdateReturnInput,
+    updatedBy?: mongoose.Types.ObjectId,
+) => {
+    if (!mongoose.Types.ObjectId.isValid(id)) {
+        throw new Error("UAE_RETURN_ID_INVALID");
+    }
+
+    const record = await UAEStoreStockTransferModel.findOne({ _id: id, isDeleted: false });
+
+    if (!record) {
+        throw new Error("UAE_RETURN_NOT_FOUND");
+    }
+
+    const invoice = await getInvoice(record.invoice.toString());
+    const moved = (product: { returnedQty: number; inStore: number }) =>
+        product.returnedQty - product.inStore;
+
+    if (data.reason !== undefined) {
+        if (!RETURN_REASONS.includes(data.reason)) {
+            throw new Error("RETURN_REASON_INVALID");
+        }
+
+        // Damaged stock never goes back to main, so a return already partly moved can't become "Damage".
+        if (
+            data.reason === "Damage" &&
+            record.reason !== "Damage" &&
+            record.products.some((product: { returnedQty: number; inStore: number }) => moved(product) > 0)
+        ) {
+            throw new Error("RETURN_ALREADY_MOVED_CANNOT_BE_DAMAGE");
+        }
+
+        record.reason = data.reason as typeof record.reason;
+    }
+
+    if (data.refundMode !== undefined) {
+        if (!(UAE_REFUND_MODES as readonly string[]).includes(data.refundMode)) {
+            throw new Error("RETURN_REFUND_MODE_INVALID");
+        }
+
+        record.refundMode = data.refundMode as typeof record.refundMode;
+    }
+
+    if (data.remarks !== undefined) {
+        if (typeof data.remarks !== "string") {
+            throw new Error("RETURN_REMARKS_INVALID");
+        }
+
+        const remarks = data.remarks.trim();
+
+        if (remarks.length > 500) {
+            throw new Error("RETURN_REMARKS_TOO_LONG");
+        }
+
+        record.remarks = remarks || undefined;
+    }
+
+    if (data.returnDate !== undefined) {
+        const returnDate = new Date(data.returnDate);
+
+        if (Number.isNaN(returnDate.getTime())) {
+            throw new Error("RETURN_DATE_INVALID");
+        }
+
+        if (dayKey(returnDate) < dayKey(invoice.date)) {
+            throw new Error("RETURN_DATE_BEFORE_INVOICE");
+        }
+
+        if (dayKey(returnDate) > todayKey()) {
+            throw new Error("RETURN_DATE_IN_FUTURE");
+        }
+
+        record.returnDate = returnDate;
+    }
+
+    if (data.products !== undefined) {
+        if (!Array.isArray(data.products)) {
+            throw new Error("RETURN_PRODUCTS_REQUIRED");
+        }
+
+        const returned = await getReturnedQtyByBillingProduct(invoice._id);
+        // This return's qty per invoice line as stored, before the edit.
+        const originalQty = new Map<string, number>();
+        for (const product of record.products) {
+            const key = product.billingProduct.toString();
+            originalQty.set(key, (originalQty.get(key) ?? 0) + product.returnedQty);
+        }
+        const seen = new Set<string>();
+
+        for (const change of data.products) {
+            const key = String(change?._id);
+
+            if (seen.has(key)) {
+                throw new Error("DUPLICATE_RETURN_PRODUCT");
+            }
+
+            seen.add(key);
+
+            const product = record.products.id(key);
+
+            if (!product) {
+                throw new Error("RETURN_PRODUCT_NOT_FOUND");
+            }
+
+            const qty = change.qty;
+
+            if (!Number.isInteger(qty) || qty < 1) {
+                throw new Error("RETURN_QTY_INVALID");
+            }
+
+            if (qty < moved(product)) {
+                throw new Error("RETURN_QTY_BELOW_MOVED_TO_MAIN");
+            }
+
+            const line = (invoice.products as any[]).find(
+                (row) => row._id.toString() === product.billingProduct.toString(),
+            );
+            // Invoiced qty minus what every other return already took back for this line.
+            const others =
+                (returned.get(product.billingProduct.toString()) ?? 0) -
+                (originalQty.get(product.billingProduct.toString()) ?? 0);
+            const max = Math.max(0, (line?.qty ?? product.returnedQty) - others);
+
+            if (qty > max) {
+                throw new Error("RETURN_QTY_EXCEEDS_RETURNABLE");
+            }
+
+            product.inStore += qty - product.returnedQty;
+            product.returnedQty = qty;
+            product.returnValue = round2(qty * product.unitPrice);
+        }
+
+        // Fully = after the edit, every invoice line is completely returned.
+        const mine = new Map<string, number>();
+        for (const product of record.products) {
+            const key = product.billingProduct.toString();
+            mine.set(key, (mine.get(key) ?? 0) + product.returnedQty);
+        }
+        const fully = (invoice.products as any[]).every((line) => {
+            const key = line._id.toString();
+            const others = (returned.get(key) ?? 0) - (originalQty.get(key) ?? 0);
+            return others + (mine.get(key) ?? 0) >= line.qty;
+        });
+        record.returnType = fully ? "Fully" : "Partial";
+    }
+
+    record.updatedBy = updatedBy;
+    record.userUpdatedDate = new Date();
+    await record.save();
+    await refreshBillingTotals(invoice._id);
+
+    return record;
 };
 
 /** A return can only be cancelled while none of it was moved back to main. */

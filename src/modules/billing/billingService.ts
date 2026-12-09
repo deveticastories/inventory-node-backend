@@ -176,9 +176,11 @@ const hasReceiptsOrReturns = async (billingId: mongoose.Types.ObjectId) => {
 /**
  * Recomputes the derived amounts of an invoice:
  *   net        = invoice total - returns
- *   paid       = paid on the invoice (paidAmount) + receipt entries
- *   balance    = net - paid (never below 0)
- *   refund due = paid - net (when returns bring net below what was paid)
+ *   collected  = paid on the invoice (paidAmount) + receipt entries
+ *   refunded   = overpayment each return settled when it was booked
+ *                (its refund mode: credit adjustment, cash or bank)
+ *   balance    = net - (collected - refunded)   (never below 0)
+ *   refund due = collected - net - refunded     (never below 0)
  */
 export const refreshBillingTotals = async (
     billingId: mongoose.Types.ObjectId | string,
@@ -187,31 +189,57 @@ export const refreshBillingTotals = async (
 
     const [billing, returns, receipts] = await Promise.all([
         BillingModel.findById(id),
-        UAEStoreStockTransferModel.aggregate([
+        UAEStoreStockTransferModel.aggregate<{ value: number; at: Date }>([
             { $match: { invoice: id, isDeleted: false } },
-            { $unwind: "$products" },
-            { $group: { _id: null, total: { $sum: "$products.returnValue" } } },
+            {
+                $project: {
+                    value: { $sum: "$products.returnValue" },
+                    at: "$createdAt",
+                },
+            },
         ]),
-        ReceiptEntryModel.aggregate([
-            { $match: { invoice: id, isDeleted: false } },
-            { $group: { _id: null, total: { $sum: "$receivedAmount" } } },
-        ]),
+        ReceiptEntryModel.find({ invoice: id, isDeleted: false })
+            .select("receivedAmount createdAt")
+            .lean<{ receivedAmount: number; createdAt: Date }[]>(),
     ]);
 
     if (!billing) return null;
 
-    billing.returnAmount = round2(returns[0]?.total ?? 0);
-    billing.receivedAmount = round2(receipts[0]?.total ?? 0);
+    // Replay receipts and returns in booking order: a return settles the
+    // overpayment it creates, so only later overpayments stay refund due.
+    const events = [
+        ...receipts.map((r) => ({ at: r.createdAt, received: r.receivedAmount, returned: 0 })),
+        ...returns.map((r) => ({ at: r.at, received: 0, returned: r.value })),
+    ].sort((a, b) => new Date(a.at).getTime() - new Date(b.at).getTime());
+
+    let collected = Number(billing.paidAmount ?? 0);
+    let net = billing.invoiceTotal;
+    let refunded = 0;
+
+    for (const event of events) {
+        collected += event.received;
+        if (event.returned > 0) {
+            net = Math.max(0, net - event.returned);
+            refunded += Math.max(0, collected - refunded - net);
+        }
+    }
+
+    billing.returnAmount = round2(
+        returns.reduce((total, r) => total + r.value, 0),
+    );
+    billing.receivedAmount = round2(
+        receipts.reduce((total, r) => total + r.receivedAmount, 0),
+    );
     billing.netAmount = round2(
         Math.max(0, billing.invoiceTotal - billing.returnAmount),
     );
     const totalPaid = round2(
         Number(billing.paidAmount ?? 0) + billing.receivedAmount,
     );
-    billing.balanceAmount = round2(
-        Math.max(0, billing.netAmount - totalPaid),
-    );
-    billing.refundDue = round2(Math.max(0, totalPaid - billing.netAmount));
+    billing.refundedAmount = round2(refunded);
+    const kept = round2(totalPaid - billing.refundedAmount);
+    billing.balanceAmount = round2(Math.max(0, billing.netAmount - kept));
+    billing.refundDue = round2(Math.max(0, kept - billing.netAmount));
     billing.isPaid = totalPaid > 0 && billing.balanceAmount <= 0;
     billing.paidStatus = billing.isPaid ? "Fully Paid" : "Partial Paid";
 

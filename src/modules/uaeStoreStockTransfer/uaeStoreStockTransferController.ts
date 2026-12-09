@@ -150,6 +150,28 @@ export const getUAEStoreStockTransferByIdController = async (
     }
 };
 
+export const updateUAEStoreStockTransferController = async (
+    req: RequestWithAuthData,
+    res: Response,
+) => {
+    try {
+        const data =
+            await uaeStoreStockTransferService.updateUAEStoreStockTransferService(
+                String(req.params.id),
+                req.body ?? {},
+                req.userId,
+            );
+
+        return res.status(statusCode.OK).json({
+            success: true,
+            message: "UAE_RETURN_UPDATED",
+            data,
+        });
+    } catch (error) {
+        return sendError(res, error, "UPDATE_UAE_RETURN_ERROR");
+    }
+};
+
 export const deleteUAEStoreStockTransferController = async (
     req: RequestWithAuthData,
     res: Response,
