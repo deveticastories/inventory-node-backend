@@ -5,7 +5,7 @@ import UAEMainStockModel from "../../models/uaeMainStockModel";
 // Invoice amounts plus the customer, so a return can be shown and printed on its own.
 const RETURN_INVOICE_POPULATE = {
     path: "invoice",
-    select: "invoiceNo date customer invoiceTotal returnAmount netAmount refundDue",
+    select: "invoiceNo date customer invoiceTotal returnAmount netAmount refundDue refundedAmount",
     populate: { path: "customer", select: "name contactNo" },
 };
 

@@ -4,6 +4,7 @@ import PurchaseQualityCheckModel from "../../models/purchaseQualityCheckModel";
 import PaymentEntryModel from "../../models/paymentEntryModel";
 import BillingModel from "../../models/billingModel";
 import { round2 } from "../../utils/errorStatus";
+import { dayKey } from "../../utils/date";
 
 // Vendor payable comes only from QC-completed invoices (GST-adjusted
 // payable after QC) minus payments. Customer outstanding is the sum of
@@ -62,6 +63,8 @@ const getPurchasePositions = async (vendorId?: string) => {
             vendor: purchase.vendor,
             qcStatus: purchase.qcStatus,
             qcDate: qc?.createdAt,
+            // The vendor's own bill (GST total) — stays fixed whatever QC finds
+            actualBilling: round2(purchase.totalIncludingGST ?? 0),
             // Before QC the invoice amount shown is the GST total
             invoiceAmount: qcDone ? payable : purchase.totalIncludingGST,
             paidAmount: round2(paid),
@@ -94,32 +97,70 @@ export const getVendorOutstandingMap = async () => {
 export const getVendorLedger = async (vendorId: string) => {
     const { positions, payments } = await getPurchasePositions(vendorId);
 
+    // Payment dates are calendar days (stored at midnight) while the QC payable
+    // carries its booking time, so sort by day — and since a payment is only
+    // possible after QC, never place one before its invoice's payable. On the
+    // same day the payable comes first, then entries in booking order.
+    const payableDay = new Map(
+        positions
+            .filter((position) => position.balanceAmount !== null)
+            .map((position) => [
+                position._id.toString(),
+                dayKey(position.qcDate ?? position.purchaseDate),
+            ]),
+    );
+
     const entries = [
         ...positions
             .filter((position) => position.balanceAmount !== null)
-            .map((position) => ({
-                date: position.qcDate ?? position.purchaseDate,
-                type: "Payable after QC",
-                reference: position.invoiceNo,
-                payable: position.invoiceAmount,
-                paid: 0,
-                discount: 0,
-            })),
-        ...payments.map((payment) => ({
-            date: payment.paymentDate ?? payment.createdAt,
-            type: "Payment",
-            reference: `${payment.paymentVoucherNo} (${
-                positions.find(
-                    (position) =>
-                        position._id.toString() ===
-                        payment.purchaseInvoice.toString(),
-                )?.invoiceNo ?? ""
-            })`,
-            payable: 0,
-            paid: payment.paidAmount,
-            discount: payment.discount ?? 0,
-        })),
-    ].sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
+            .map((position) => {
+                const date = position.qcDate ?? position.purchaseDate;
+                return {
+                    sortDay: dayKey(date),
+                    sortRank: 0,
+                    bookedAt: new Date(date).getTime(),
+                    entry: {
+                        date,
+                        type: "Payable after QC",
+                        reference: position.invoiceNo,
+                        payable: position.invoiceAmount,
+                        paid: 0,
+                        discount: 0,
+                    },
+                };
+            }),
+        ...payments.map((payment) => {
+            const date = payment.paymentDate ?? payment.createdAt;
+            const paidDay = dayKey(date);
+            const qcDay = payableDay.get(payment.purchaseInvoice.toString());
+            return {
+                sortDay: qcDay && qcDay > paidDay ? qcDay : paidDay,
+                sortRank: 1,
+                bookedAt: new Date(payment.createdAt ?? date).getTime(),
+                entry: {
+                    date,
+                    type: "Payment",
+                    reference: `${payment.paymentVoucherNo} (${
+                        positions.find(
+                            (position) =>
+                                position._id.toString() ===
+                                payment.purchaseInvoice.toString(),
+                        )?.invoiceNo ?? ""
+                    })`,
+                    payable: 0,
+                    paid: payment.paidAmount,
+                    discount: payment.discount ?? 0,
+                },
+            };
+        }),
+    ]
+        .sort(
+            (a, b) =>
+                a.sortDay.localeCompare(b.sortDay) ||
+                a.sortRank - b.sortRank ||
+                a.bookedAt - b.bookedAt,
+        )
+        .map(({ entry }) => entry);
 
     let running = 0;
 
@@ -161,7 +202,7 @@ export const getCustomerStatement = async (
         ...(status === "paid" && { balanceAmount: { $lte: 0.5 } }),
         ...(status === "outstanding" && { balanceAmount: { $gt: 0.5 } }),
     })
-        .select("invoiceNo date invoiceTotal returnAmount netAmount paidAmount receivedAmount balanceAmount refundDue")
+        .select("invoiceNo date invoiceTotal returnAmount netAmount paidAmount receivedAmount balanceAmount refundDue refundedAmount")
         .sort({ date: -1 })
         .lean<any[]>();
 
