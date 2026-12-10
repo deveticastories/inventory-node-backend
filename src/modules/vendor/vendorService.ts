@@ -9,16 +9,26 @@ import {
   getVendorOutstandingMap,
 } from "../stock/ledgerService";
 
+/**
+ * Contact no. is optional, but the unique index on it covers every string —
+ * a blank "" would clash with the next vendor saved without one. Blank is
+ * therefore stored as "not set" (field absent), which the index ignores.
+ */
+const splitBlankContact = <T extends { contactNo?: string }>(data: T) => {
+  const { contactNo, ...rest } = data;
+  const trimmed = contactNo?.trim();
+  return {
+    data: trimmed ? { ...rest, contactNo: trimmed } : rest,
+    clearContact: contactNo !== undefined && !trimmed,
+  };
+};
+
 export const createVendor = async (
   vendorData: CreateVendorInput,
 ): Promise<VendorDocument> => {
-  const existingContact = await vendorRepo.findByContactNo(
-    vendorData.contactNo,
-  );
+  const { data } = splitBlankContact(vendorData);
 
-
-
-  return vendorRepo.create(vendorData);
+  return vendorRepo.create(data as CreateVendorInput);
 };
 
 export const getAllVendors = async (page: number, limit: number) => {
@@ -70,7 +80,13 @@ export const editVendor = async (
     throw new Error("Invalid vendor ID");
   }
 
-  return vendorRepo.updateById(id, updateData);
+  const { data, clearContact } = splitBlankContact(updateData);
+
+  return vendorRepo.updateById(
+    id,
+    data as Partial<VendorDocument>,
+    clearContact ? ["contactNo"] : [],
+  );
 };
 
 export const deleteVendor = async (
