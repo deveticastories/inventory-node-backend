@@ -71,10 +71,17 @@ export const getAllVendors = async (page: number, limit: number) => {
 export const updateById = async (
   id: string,
   updateData: Partial<VendorDocument>,
+  /** Fields to remove, e.g. a contact no. cleared to blank. */
+  unsetFields: string[] = [],
 ): Promise<VendorDocument | null> => {
   return Vendor.findOneAndUpdate(
     { _id: id, isDeleted: false },
-    { $set: updateData },
+    {
+      $set: updateData,
+      ...(unsetFields.length && {
+        $unset: Object.fromEntries(unsetFields.map((f) => [f, ""])),
+      }),
+    },
     { new: true, runValidators: true },
   ).exec();
 };
